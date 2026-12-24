@@ -297,7 +297,7 @@ def _best(original: bytes, ends: List[Decoded]) -> List[Decoded]:
     return sorted(real, key=score, reverse=True)
 
 
-_LETTERS = dict(zip("etaoinshrdlcumwfgypbvkjxqz ", (
+LETTERS = dict(zip("etaoinshrdlcumwfgypbvkjxqz ", (
     12.7, 9.1, 8.2, 7.5, 7.0, 6.7, 6.3, 6.1, 6.0, 4.3, 4.0, 2.8, 2.8, 2.4, 2.4, 2.2, 2.0,
     2.0, 1.9, 1.5, 1.0, 0.8, 0.2, 0.2, 0.1, 0.1, 13.0)))
 _WORDS = set("the be to of and a in that have it for not on with as you do at this but by from "
@@ -311,6 +311,10 @@ def english(data: bytes) -> float:
     text = data[:5000].decode("utf-8", "replace").lower()
     if not text:
         return 0.0
-    words = re.findall(r"[a-z]+", text)
-    common = sum(w in _WORDS for w in words) / len(words) if words else 0
-    return sum(_LETTERS.get(ch, 0) for ch in text) / len(text) + 5 * common
+    return sum(LETTERS.get(ch, 0) for ch in text) / len(text) + 5 * common_words(data)
+
+
+def common_words(data: bytes) -> float:
+    """The share of words that are among the most common in English (and in CTFs)."""
+    words = re.findall(r"[a-z]+", data[:5000].decode("utf-8", "replace").lower())
+    return sum(w in _WORDS for w in words) / len(words) if words else 0.0

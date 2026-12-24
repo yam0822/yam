@@ -6,9 +6,8 @@ If it gets stuck, it shows what to try next.
 
 It never runs the challenge file.
 
-> Version 2 is being built in stages. This first stage covers encodings, metadata, text hidden in
-> files, and gzip, bzip2 and xz data. Archives, image steganography, crypto, network captures and
-> web challenges come next.
+> Version 2 is being built in stages. It now covers encodings, metadata, archives, images, classical
+> ciphers and XOR. Network captures, documents, audio, RSA, binaries and web challenges come next.
 
 ## Install or update
 
@@ -23,8 +22,8 @@ This installs yam to `~/.local`, without sudo. Run it again to update.
 
 Coming from version 1? Download the installer again, because the old one cannot install this version.
 
-`exiftool` is optional but recommended, since yam uses it to read metadata. Run `yam doctor` to see
-what else is worth installing.
+Some checks use other tools if you have them: `exiftool` for metadata, `7z` for 7z, RAR and AES
+archives, and `steghide` for hidden data. Run `yam doctor` to see what is missing.
 
 ## Use
 
@@ -46,7 +45,24 @@ competition uses another one, say so:
 yam message.txt --flag 'USF{.*}'
 ```
 
-Add `-v` to see metadata and everything yam examined, or `--time 120` to let it search for longer.
+What it looks for, besides encodings:
+
+| Type | Checks |
+|---|---|
+| Archives | Nested ZIP, tar, gzip, bzip2, xz, 7z and RAR; fake encryption; weak passwords |
+| Images | Metadata, hidden files, data after the end, low bits of the pixels, steghide, broken PNG and JPEG headers, PNGs with the wrong size |
+| Ciphers | Caesar, Atbash, affine, Vigenere, single-byte and repeating-key XOR |
+
+For passwords, yam tries words found in the challenge, then common ones, then `rockyou.txt` if it is
+installed. Useful options:
+
+| Option | What it does |
+|---|---|
+| `-o DIR` | Saves every file it found to a new folder |
+| `-w FILE` | Uses your own wordlist |
+| `--time 120` | Searches for longer than 30 seconds |
+| `--all` | Keeps going after finding a flag, in case it is a decoy |
+| `-v` | Shows metadata and everything it examined |
 
 ### Decode text
 
@@ -61,6 +77,18 @@ It handles Base64, Base32, Base85, Ascii85, hex, binary, decimal, octal, Morse c
 HTML entities, ROT13 and reversed text, in any combination. Use `-f` to read from a file and `-o` to
 save the result.
 
+### Break ciphers
+
+```console
+$ yam crypto "wpjvJAM{dlss_kvul}"
+
+== Likely flag ==
+  picoCTF{well_done}
+    found: Caesar, shift 7
+```
+
+If you already have the key, add `-k KEY`. Give XOR data as hex or Base64.
+
 ### Other commands
 
 | Command | What it does |
@@ -74,11 +102,11 @@ save the result.
 yam has no Python dependencies. Run it with `bin/yam`, and test it with:
 
 ```bash
-python3 -m unittest discover tests
+python3 tests/run.py
 ```
 
 To teach yam something new, add a decoder to `ENCODINGS` in `src/yam_ctf/decode.py`, or a function
-marked `@check` in `src/yam_ctf/engine.py`.
+marked `@check` like those in `src/yam_ctf/images.py`.
 
 ## Disclaimer
 

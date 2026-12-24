@@ -15,6 +15,8 @@ class Tool(NamedTuple):
 
 USED_BY_YAM = [
     Tool("exiftool", "reads metadata", "libimage-exiftool-perl"),
+    Tool("7z", "opens 7z, RAR and AES-encrypted ZIP files", "p7zip-full"),
+    Tool("steghide", "finds data hidden in JPEG, BMP and WAV", "steghide"),
     Tool("gobuster", "directory busting (yam bust)", "gobuster"),
 ]
 
@@ -24,9 +26,8 @@ BY_HAND = [
     Tool("xxd", "hex viewer", "xxd"),
     Tool("binwalk", "finds files inside files", "binwalk"),
     Tool("foremost", "carves files", "foremost"),
-    Tool("7z", "opens most archives", "p7zip-full"),
     Tool("john", "cracks passwords", "john"),
-    Tool("steghide", "hidden data in JPEG/WAV", "steghide"),
+    Tool("stegseek", "cracks steghide quickly", other="github.com/RickdeJager/stegseek"),
     Tool("zsteg", "hidden data in PNG/BMP", other="sudo gem install zsteg"),
     Tool("tshark", "network captures", "tshark"),
     Tool("ffmpeg", "audio and video", "ffmpeg"),
