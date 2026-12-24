@@ -2,9 +2,7 @@
 
 import base64
 import bz2
-import contextlib
 import gzip
-import io
 import lzma
 import os
 import shutil
@@ -17,44 +15,20 @@ import unittest
 import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
+from helpers import FLAG, ROOT, chunk, likely, run, solve
+from yam_ctf import cheats, decode
+from yam_ctf.flags import rot13
+from yam_ctf.identify import identify
 
-from yam_ctf import cheats, cli, decode  # noqa: E402
-from yam_ctf.engine import Engine, Limits  # noqa: E402
-from yam_ctf.flags import FlagFinder, rot13  # noqa: E402
-from yam_ctf.identify import identify  # noqa: E402
-
-FLAG = b"picoCTF{pr4ctice_m4kes_perfect}"
 NOISE = bytes(range(256)) * 8
 
 MORSE = {v: k for k, v in decode._MORSE.items()}
 
 
-def solve(data, spec=None, **limits):
-    return Engine(FlagFinder(spec), Limits(**limits)).solve(data)
-
-
-def likely(data, spec=None, **limits):
-    return [f.text for f in solve(data, spec, **limits).likely()]
-
-
 def png(comment):
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
             + chunk(b"zTXt", b"Comment\x00\x00" + zlib.compress(comment))
             + chunk(b"IDAT", zlib.compress(b"\x00\x00")) + chunk(b"IEND", b""))
-
-
-def run(*argv):
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        try:
-            code = cli.main(list(argv))
-        except SystemExit as stop:
-            code = stop.code
-    return code, out.getvalue(), err.getvalue()
 
 
 class Challenges(unittest.TestCase):

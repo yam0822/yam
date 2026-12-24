@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -11,7 +12,7 @@ import subprocess
 import sys
 from typing import Iterable, List, Optional
 
-from . import __version__, cheats, decode, doctor
+from . import __version__, cheats, ciphers, decode, doctor
 from .engine import Engine, Limits, Report
 from .flags import Flag, FlagFinder
 from .identify import identify, is_text
@@ -22,6 +23,7 @@ WORDLIST = "/usr/share/seclists/Discovery/Web-Content/big.txt"
 USAGE = """\
 yam <file>            solve a challenge file automatically
 yam decode "<text>"   undo encodings, including stacked ones
+yam crypto "<text>"   break classical ciphers and XOR
 yam bust <url>        find hidden directories with gobuster
 yam doctor            show missing tools and how to install them
 yam cheat [type]      show a cheatsheet
@@ -62,7 +64,7 @@ def route(steps: Iterable[str]) -> str:
             folded[-1][1] += 1
         else:
             folded.append([step, 1])
-    return " -> ".join(s if n == 1 else f"{s} x{n}" for s, n in folded) or "in plain sight"
+    return safe(" -> ".join(s if n == 1 else f"{s} x{n}" for s, n in folded)).replace("\n", " ") or "in plain sight"
 
 
 def preview(data: bytes, limit: int = 500) -> str:
@@ -122,16 +124,42 @@ def cmd_solve(argv: List[str]) -> int:
     add_flag_option(parser)
     parser.add_argument("--time", type=float, default=30, metavar="SECONDS",
                         help="time limit (default: 30)")
+    parser.add_argument("-w", "--wordlist", metavar="FILE",
+                        help="passwords to try (default: rockyou.txt if installed)")
+    parser.add_argument("-o", "--output", metavar="DIR",
+                        help="save every file found to a new folder")
+    parser.add_argument("--all", action="store_true",
+                        help="keep going after finding a flag, in case it is a decoy")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="also show metadata and everything examined")
     args = parser.parse_args(argv)
     if not args.time > 0:
         raise YamError("--time must be more than 0")
     finder = finder_for(args)
+    if args.wordlist and not os.path.isfile(args.wordlist):
+        raise YamError(f"wordlist not found: {args.wordlist}")
     data = read_file(args.file)
-    report = Engine(finder, Limits(seconds=args.time)).solve(data)
+    if args.output:
+        try:
+            os.makedirs(args.output)  # before the work, so a bad path fails at once
+        except OSError as err:
+            raise YamError(f"cannot create {args.output}: {err.strerror}") from None
+    report = Engine(finder, Limits(seconds=args.time), args.wordlist, args.all).solve(data)
     show_report(report, args.file, len(data), args.verbose)
+    if args.output:
+        save_found(report, args.output)
     return 0
+
+
+def save_found(report: Report, folder: str) -> None:
+    """Save what was unpacked, under names that archives cannot influence much."""
+    found = report.examined[1:]
+    for number, item in enumerate(found, 1):
+        base = re.sub(r"[^A-Za-z0-9._-]", "_", re.split(r"[/\\]", item.name)[-1])[-60:].lstrip(".")
+        name = f"{number:03}-{base}" if base else f"{number:03}.{item.kind.ext}"
+        with open(os.path.join(folder, name), "xb") as handle:
+            handle.write(item.data)
+    print(f"\nSaved {len(found)} file{'' if len(found) == 1 else 's'} to {safe(folder)}")
 
 
 def show_report(report: Report, path: str, size: int, verbose: bool) -> None:
@@ -164,14 +192,7 @@ def show_report(report: Report, path: str, size: int, verbose: bool) -> None:
         show_sheet(report.kind.category, shlex.quote(path))
 
 
-def cmd_decode(argv: List[str]) -> int:
-    parser = argparse.ArgumentParser(prog="yam decode",
-                                     description="Undo encodings, including stacked ones.")
-    parser.add_argument("text", nargs="?", help="text to decode (default: read standard input)")
-    parser.add_argument("-f", "--file", help="read the text from a file")
-    parser.add_argument("-o", "--output", metavar="FILE", help="save the best result to a new file")
-    add_flag_option(parser)
-    args = parser.parse_args(argv)
+def read_input(args: argparse.Namespace) -> bytes:
     if args.text is not None and args.file:
         raise YamError("give either text or --file, not both")
     if args.file:
@@ -182,6 +203,18 @@ def cmd_decode(argv: List[str]) -> int:
         data = sys.stdin.buffer.read(MAX_FILE)
     if not data.strip():
         raise YamError("nothing to decode")
+    return data
+
+
+def cmd_decode(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(prog="yam decode",
+                                     description="Undo encodings, including stacked ones.")
+    parser.add_argument("text", nargs="?", help="text to decode (default: read standard input)")
+    parser.add_argument("-f", "--file", help="read the text from a file")
+    parser.add_argument("-o", "--output", metavar="FILE", help="save the best result to a new file")
+    add_flag_option(parser)
+    args = parser.parse_args(argv)
+    data = read_input(args)
 
     result = decode.search(data.strip(), finder_for(args))
     likely = [f for f in result.flags if f.likely]
@@ -197,7 +230,7 @@ def cmd_decode(argv: List[str]) -> int:
                 print(f"{identify(found.data).name}, {len(found.data):,} bytes "
                       "(save it with -o FILE)")
         if not result.decoded and not result.flags:
-            print("Nothing decoded. It may be encrypted, or in an encoding yam does not know yet.")
+            print("Nothing decoded. If it is a cipher, try: yam crypto")
     if not result.finished:
         print("Note: stopped early because there were too many possibilities.")
     if args.output:
@@ -211,6 +244,36 @@ def cmd_decode(argv: List[str]) -> int:
         except OSError as err:
             raise YamError(f"cannot write {args.output}: {err.strerror}") from None
         print(f"\nSaved to {safe(args.output)}")
+    return 0
+
+
+def cmd_crypto(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="yam crypto", description="Break Caesar, Atbash, affine, Vigenere and XOR. "
+        "Give XOR data as hex, Base64 or a file.")
+    parser.add_argument("text", nargs="?", help="ciphertext (default: read standard input)")
+    parser.add_argument("-f", "--file", help="read the ciphertext from a file")
+    parser.add_argument("-k", "--key", help="decrypt with this key instead of searching for it")
+    add_flag_option(parser)
+    args = parser.parse_args(argv)
+    data = read_input(args).strip(b"\r\n")
+    finder = finder_for(args)
+    if args.key:
+        result = ciphers.with_key(data, args.key, finder)
+    else:
+        result = ciphers.solve(data, finder)
+    likely = [f for f in result.flags if f.likely]
+    if result.flags:
+        show_flags(result.flags[:5], "Likely flag" if likely else "Possible flag",
+                   "green" if likely else "yellow")
+    if not likely or args.key:
+        for found in result.decoded[:3]:
+            heading(route(found.steps))
+            print(preview(found.data, 5000) if is_text(found.data)
+                  else f"{identify(found.data).name}, {len(found.data):,} bytes")
+    if not result.flags and not result.decoded:
+        print("No luck. If you know or suspect the key, give it with -k. "
+              "Longer ciphertext also helps.")
     return 0
 
 
@@ -264,7 +327,8 @@ def cmd_cheat(argv: List[str]) -> int:
     return 0
 
 
-COMMANDS = {"decode": cmd_decode, "bust": cmd_bust, "doctor": cmd_doctor, "cheat": cmd_cheat}
+COMMANDS = {"decode": cmd_decode, "crypto": cmd_crypto, "bust": cmd_bust,
+            "doctor": cmd_doctor, "cheat": cmd_cheat}
 
 
 def main(argv: Optional[List[str]] = None) -> int:

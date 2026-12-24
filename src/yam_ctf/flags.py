@@ -19,6 +19,8 @@ _KNOWN = re.compile(
 _SHAPED = re.compile(
     rb"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]{1,19}\{[A-Za-z0-9_!@#$%^&*?+=.\-]{4,100}\}")
 
+_PREFIXES = [b"picoCTF", b"flag", b"FLAG", b"ctf", b"CTF", b"HTB", b"THM"]
+
 _ROT13 = bytes.maketrans(
     bytes(range(256)),
     codecs.encode(bytes(range(256)).decode("latin-1"), "rot13").encode("latin-1"))
@@ -34,10 +36,23 @@ class FlagFinder:
     def __init__(self, spec: Optional[str] = None):
         self.custom = spec is not None
         self.known = _compile(spec) if spec is not None else _KNOWN
+        simple = _simple(spec) if spec is not None else None
+        # Prefixes a flag may start with: used to guess keys, and to skip the
+        # slow regex on data that cannot match. Empty for a custom regex.
+        self.prefixes = _PREFIXES if spec is None else [simple.encode()] if simple else []
+        self._literals = ([b"ctf{", b"flag{", b"htb{", b"thm{"] if spec is None
+                          else [p.lower() + b"{" for p in self.prefixes])
+
+    def find_known(self, data: bytes, steps: Tuple[str, ...] = ()) -> List[Flag]:
+        if self._literals:
+            lower = data.lower()
+            if not any(literal in lower for literal in self._literals):
+                return []
+        return [Flag(_text(m.group()), True, steps)
+                for m in self.known.finditer(data) if m.group()]
 
     def find(self, data: bytes, steps: Tuple[str, ...] = (), shaped: bool = True) -> List[Flag]:
-        found = [Flag(_text(m.group()), True, steps)
-                 for m in self.known.finditer(data) if m.group()]
+        found = self.find_known(data, steps)
         if not found and shaped and not self.custom:
             found = [Flag(_text(m.group()), False, steps) for m in _SHAPED.finditer(data)]
         return found
@@ -50,7 +65,7 @@ class FlagFinder:
             # UTF-16 text is ASCII with a null after (or before) each character.
             views += [("UTF-16 text", data[0::2]), ("UTF-16 text", data[1::2])]
         for label, view in views:
-            found += self.find(view, steps + (label,), shaped=False)
+            found += self.find_known(view, steps + (label,))
         return found
 
 
@@ -58,11 +73,17 @@ def _text(raw: bytes) -> str:
     return raw.decode("utf-8", "replace")
 
 
+def _simple(spec: str) -> Optional[str]:
+    """The prefix, when the format is just picoCTF, picoCTF{} or picoCTF{.*}."""
+    match = re.fullmatch(r"([\w\-]+)(?:\{(?:\.[*+]\??)?\})?", spec)
+    return match.group(1) if match else None
+
+
 def _compile(spec: str) -> "re.Pattern[bytes]":
     """Turn 'picoCTF', 'picoCTF{}' or 'picoCTF{.*}' into a pattern; else use as a regex."""
-    simple = re.fullmatch(r"([\w\-]+)(?:\{(?:\.[*+]\??)?\})?", spec)
+    simple = _simple(spec)
     if simple:
-        return re.compile(re.escape(simple.group(1)).encode() + rb"\{" + _BODY + rb"\}")
+        return re.compile(re.escape(simple).encode() + rb"\{" + _BODY + rb"\}")
     try:
         return re.compile(spec.encode())
     except re.error as err:

@@ -1,7 +1,9 @@
 """The solving loop: identify, run checks, queue whatever turns up, repeat.
 
 A check is a function taking (engine, item). It reports through engine.report
-and calls engine.add() for new data worth examining. Decorate it with @check.
+and calls engine.add() for new data worth examining. Decorate it with @check,
+or with @last_resort if it guesses or is slow: those run only when everything
+else has finished without finding a flag.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ import shutil
 import subprocess
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, List, Optional, Tuple
 
 from . import decode
@@ -23,7 +25,7 @@ from .identify import Kind, identify, is_text
 class Limits:
     seconds: float = 30.0
     depth: int = 50               # layers of files inside files
-    items: int = 200              # blobs examined
+    items: int = 1000             # blobs examined
     total_bytes: int = 200_000_000  # data produced by unpacking and decoding
 
 
@@ -32,6 +34,11 @@ class Item:
     data: bytes
     kind: Kind
     steps: Tuple[str, ...] = ()
+    name: str = ""                # from an archive, so not to be trusted
+
+    def after(self, step: str) -> "Item":
+        """The same data, with one more step on its route."""
+        return replace(self, steps=self.steps + (step,))
 
 
 @dataclass
@@ -55,21 +62,35 @@ class Report:
 
 
 Check = Callable[["Engine", Item], None]
-CHECKS: List[Tuple[Optional[set], Check]] = []
+Registry = List[Tuple[Optional[set], Check]]
+CHECKS: Registry = []
+LAST_RESORTS: Registry = []
 
 
-def check(*categories: str) -> Callable[[Check], Check]:
-    """Register a check for some categories, or for everything if none given."""
+def _registrar(registry: Registry, categories: Tuple[str, ...]) -> Callable[[Check], Check]:
     def register(function: Check) -> Check:
-        CHECKS.append((set(categories) or None, function))
+        registry.append((set(categories) or None, function))
         return function
     return register
 
 
+def check(*categories: str) -> Callable[[Check], Check]:
+    """Register a check for some categories, or for everything if none given."""
+    return _registrar(CHECKS, categories)
+
+
+def last_resort(*categories: str) -> Callable[[Check], Check]:
+    """Like check, but for guessing: runs only if no flag has turned up."""
+    return _registrar(LAST_RESORTS, categories)
+
+
 class Engine:
-    def __init__(self, finder: Optional[FlagFinder] = None, limits: Optional[Limits] = None):
+    def __init__(self, finder: Optional[FlagFinder] = None, limits: Optional[Limits] = None,
+                 wordlist: Optional[str] = None, keep_going: bool = False):
         self.finder = finder or FlagFinder()
         self.limits = limits or Limits()
+        self.wordlist = wordlist
+        self.keep_going = keep_going  # run the last resorts even after finding a flag
 
     def solve(self, data: bytes) -> Report:
         self.deadline = time.monotonic() + self.limits.seconds
@@ -77,10 +98,19 @@ class Engine:
         self.report = Report(identify(data))
         self.seen = {data}
         self.queue = deque([Item(data, self.report.kind)])
+        self.clues: List[str] = []    # extra text that might contain a password
+        tried = set()
+        while self._run_checks() and self._run_last_resorts(tried):
+            pass
+        self.report.flags = _rank(self.report.flags)
+        return self.report
+
+    def _run_checks(self) -> bool:
+        """Empty the queue. False when a limit was hit."""
         while self.queue:
             if len(self.report.examined) >= self.limits.items:
                 self.report.note(f"Stopped after examining {self.limits.items} items.")
-                break
+                return False
             item = self.queue.popleft()
             self.report.examined.append(item)
             for categories, function in CHECKS:
@@ -88,12 +118,53 @@ class Engine:
                     break
                 if categories is None or item.kind.category in categories:
                     function(self, item)
-            if self.out_of_time():
-                self.report.note(f"Stopped at the {self.limits.seconds:g} second time limit; "
-                                 "raise it with --time.")
-                break
-        self.report.flags = _rank(self.report.flags)
-        return self.report
+            if self._time_is_up():
+                return False
+        return True
+
+    def _run_last_resorts(self, tried: set) -> bool:
+        """Run these until one queues something new. False when there is nothing left."""
+        for categories, function in LAST_RESORTS:
+            for index, item in enumerate(self.report.examined):
+                if (function, index) in tried:
+                    continue
+                if categories is not None and item.kind.category not in categories:
+                    continue
+                if self.report.likely() and not self.keep_going:
+                    return False
+                tried.add((function, index))
+                function(self, item)
+                if self._time_is_up():
+                    return False
+                if self.queue:
+                    return True
+        return False
+
+    def _time_is_up(self) -> bool:
+        if self.out_of_time():
+            self.report.note(f"Stopped at the {self.limits.seconds:g} second time limit; "
+                             "raise it with --time.")
+            return True
+        return False
+
+    def time_left(self) -> float:
+        return max(0.0, self.deadline - time.monotonic())
+
+    def words(self) -> List[str]:
+        """Words seen so far. Challenges often leave a password or key lying around."""
+        texts = [item.data[:100_000].decode("utf-8", "replace")
+                 for item in self.report.examined if item.kind.category == "text"]
+        texts += [d.data[:100_000].decode("utf-8", "replace") for d in self.report.decoded]
+        words = {}
+        for text in texts + self.clues + [self.report.metadata]:
+            for word in re.findall(r"\S{2,60}", text):
+                trimmed = word.strip(".,;:!?\"'`()[]<>")
+                for form in (word, trimmed, *re.split("[:=]", trimmed)[1:]):
+                    if len(form) > 1:
+                        words[form] = None
+                if len(words) > 5000:
+                    return list(words)
+        return list(words)
 
     def out_of_time(self) -> bool:
         return time.monotonic() > self.deadline
@@ -101,7 +172,7 @@ class Engine:
     def budget(self) -> int:
         return max(0, self.limits.total_bytes - self.produced)
 
-    def add(self, data: bytes, steps: Tuple[str, ...]) -> None:
+    def add(self, data: bytes, steps: Tuple[str, ...], name: str = "") -> None:
         if not data or data in self.seen:
             return
         if len(steps) > self.limits.depth:
@@ -111,7 +182,7 @@ class Engine:
         else:
             self.produced += len(data)
             self.seen.add(data)
-            self.queue.append(Item(data, identify(data), steps))
+            self.queue.append(Item(data, identify(data), steps, name))
 
 
 def _rank(flags: List[Flag]) -> List[Flag]:
@@ -119,7 +190,9 @@ def _rank(flags: List[Flag]) -> List[Flag]:
     best = {}
     for flag in sorted(flags, key=lambda f: (not f.likely, len(f.steps))):
         best.setdefault(flag.text, flag)
-    return list(best.values())
+    # Raw data can glue other text onto a flag: "txtpicoCTF{x}" next to "picoCTF{x}".
+    return [f for f in best.values()
+            if not any(f.text != other and f.text.endswith(other) for other in best)]
 
 
 # ---- Checks ----
@@ -240,3 +313,9 @@ def _keep(engine: Engine, result: decode.SearchResult, steps: Tuple[str, ...],
             engine.add(found.data, path)       # a hidden file: examine it too
         elif len(found.data) >= 6 and found.data not in known:
             engine.report.decoded.append(decode.Decoded(found.data, path))
+            engine.add(found.data, path)       # it may be a cipher, or a clue
+
+
+# Importing these registers their checks. The order is the order last resorts run
+# in: cheap ones first, password cracking last.
+from . import ciphers, images, archives  # noqa: E402,F401
