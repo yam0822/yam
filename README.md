@@ -6,8 +6,8 @@ If it gets stuck, it shows what to try next.
 
 It never runs the challenge file.
 
-> Version 2 is being built in stages. It now covers encodings, metadata, archives, images, audio,
-> documents, network captures and crypto. Binaries and web challenges come next.
+> Version 2 is being built in stages. It covers encodings, metadata, archives, images, audio, documents, network captures, crypto,
+> executables and web recon.
 
 ## Install or update
 
@@ -55,6 +55,7 @@ What it looks for, besides encodings:
 | Documents | Hidden PDF text and streams, Office text, and VBA macros |
 | Network captures | Rebuilt TCP streams, HTTP files, plaintext logins, and data smuggled in DNS or ICMP |
 | Crypto | Caesar, Atbash, affine, Vigenere, single-byte and repeating-key XOR, weak RSA |
+| Executables | checksec-style protections, risky calls, interesting strings, a pwntools starter script |
 
 For passwords, yam tries words found in the challenge, then common ones, then `rockyou.txt` if it is
 installed. Useful options:
@@ -79,6 +80,20 @@ hello world
 It handles Base64, Base32, Base85, Ascii85, hex, binary, decimal, octal, Morse code, URL encoding,
 HTML entities, ROT13 and reversed text, in any combination. Use `-f` to read from a file and `-o` to
 save the result.
+
+### Recon a web challenge
+
+```console
+$ yam web http://localhost:8000
+http://localhost:8000 -> 200
+/robots.txt exists (41 bytes)
+
+== Worth a look ==
+  HTML comment: TODO remove the debug endpoint /admin
+```
+
+`yam web` only sends GET requests, only to the host you name, and never submits a form or signs
+in. Use it only on sites you are allowed to test.
 
 ### Break ciphers
 
