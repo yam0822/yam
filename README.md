@@ -1,62 +1,86 @@
-# yam — CTF & Forensics Cheatsheet Tool
+# yam
 
-## What it is
-yam is a small command-line helper that inspects a file (using `file` and `exiftool`) and prints a focused, practical cheatsheet of tools and commands to use for CTF / forensic analysis (images, PDFs, archives, PCAPs, media, text, etc.). It does **not** execute unknown binaries.
+yam solves beginner CTF challenges and gives you a head start on harder ones. Point it at a file and
+it works out what the file is, looks for flags, undoes encodings, and repeats on whatever it finds.
+If it gets stuck, it shows what to try next.
 
-### NEW
-yam also includes a directory bust mode using gobuster
+It never runs the challenge file.
 
+> Version 2 is being built in stages. This first stage covers encodings, metadata, text hidden in
+> files, and gzip, bzip2 and xz data. Archives, image steganography, crypto, network captures and
+> web challenges come next.
 
-## How to install
+## Install or update
 
-
-The easiest way to install or update **yam** is using the official installer script.
-
-### Install via `wget` (recommended)
+You need Git and Python 3.9 or newer.
 
 ```bash
 wget -O yam_installer.sh https://raw.githubusercontent.com/yam0822/yam/main/yam_installer.sh
-chmod +x yam_installer.sh
-./yam_installer.sh
+bash yam_installer.sh
 ```
 
+This installs yam to `~/.local`, without sudo. Run it again to update.
 
+Coming from version 1? Download the installer again, because the old one cannot install this version.
 
-### Manual Install
+`exiftool` is optional but recommended, since yam uses it to read metadata. Run `yam doctor` to see
+what else is worth installing.
 
-1. Clone the repo:
+## Use
+
+### Solve a file
+
+```console
+$ yam message.txt
+message.txt: text, 29 bytes
+
+== Likely flag ==
+  picoCTF{layers}
+    found: Base64 x2
+```
+
+By default yam recognises common formats such as `picoCTF{...}`, `flag{...}` and `HTB{...}`. If your
+competition uses another one, say so:
 
 ```bash
-git clone https://github.com/yam0822/yam.git && cd yam
+yam message.txt --flag 'USF{.*}'
 ```
 
-2. Add to path
+Add `-v` to see metadata and everything yam examined, or `--time 120` to let it search for longer.
+
+### Decode text
+
+```console
+$ yam decode "aGVsbG8gd29ybGQ="
+
+== Base64 ==
+hello world
+```
+
+It handles Base64, Base32, Base85, Ascii85, hex, binary, decimal, octal, Morse code, URL encoding,
+HTML entities, ROT13 and reversed text, in any combination. Use `-f` to read from a file and `-o` to
+save the result.
+
+### Other commands
+
+| Command | What it does |
+|---|---|
+| `yam doctor` | Shows missing tools and how to install them |
+| `yam cheat [type]` | Shows a cheatsheet, such as `yam cheat pcap` |
+| `yam bust <url>` | Finds hidden directories with gobuster |
+
+## Develop
+
+yam has no Python dependencies. Run it with `bin/yam`, and test it with:
+
 ```bash
-sudo mv yam /usr/local/bin
+python3 -m unittest discover tests
 ```
 
-3. Make executable
-```bash
-chmod +x /usr/local/bin/yam
-```
-
-
-
-## Example Usage
-
-Run `yam` with a target file to get a targeted cheatsheet:
-
-```bash
-yam physics-checker
-```
-![](example-usage.png)
-
-Run `yam` with a target url to bust directories:
-
-```bash
-yam bust forest.com
-```
-
+To teach yam something new, add a decoder to `ENCODINGS` in `src/yam_ctf/decode.py`, or a function
+marked `@check` in `src/yam_ctf/engine.py`.
 
 ## Disclaimer
-yam is intended for educational purposes and CTF / forensic analysis in controlled environments. Do not run unknown binaries on your main system; use a sandbox or VM. The author is not responsible for misuse.
+
+yam is for education, CTFs and forensics in controlled environments. Check that your competition
+allows automated tools, and only scan sites you have permission to test. Open unknown files in a VM.

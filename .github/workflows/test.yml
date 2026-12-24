@@ -1,0 +1,34 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Python is not available on newer images.
+          - { python: "3.9", os: ubuntu-24.04 }
+          - { python: "3.13", os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl shellcheck
+      - run: python -m unittest discover tests
+      - run: shellcheck yam_installer.sh
+      - name: Install, then update
+        run: |
+          git switch -c ci-test
+          export YAM_REPO="$PWD" YAM_BRANCH=ci-test
+          bash yam_installer.sh
+          bash yam_installer.sh
+          ~/.local/bin/yam --version

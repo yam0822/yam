@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yam-ctf"
+description = "Solve beginner and intermediate CTF challenges"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+dynamic = ["version"]
+
+[project.scripts]
+yam = "yam_ctf.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "yam_ctf.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

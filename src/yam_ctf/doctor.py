@@ -1,0 +1,48 @@
+"""Which external tools exist, which are missing, and how to install them."""
+
+from __future__ import annotations
+
+import shutil
+from typing import List, NamedTuple
+
+
+class Tool(NamedTuple):
+    command: str
+    purpose: str
+    apt: str = ""   # Debian/Ubuntu/Kali package
+    other: str = ""  # how to install it when there is no package
+
+
+USED_BY_YAM = [
+    Tool("exiftool", "reads metadata", "libimage-exiftool-perl"),
+    Tool("gobuster", "directory busting (yam bust)", "gobuster"),
+]
+
+BY_HAND = [
+    Tool("file", "identifies files", "file"),
+    Tool("strings", "text inside binaries", "binutils"),
+    Tool("xxd", "hex viewer", "xxd"),
+    Tool("binwalk", "finds files inside files", "binwalk"),
+    Tool("foremost", "carves files", "foremost"),
+    Tool("7z", "opens most archives", "p7zip-full"),
+    Tool("john", "cracks passwords", "john"),
+    Tool("steghide", "hidden data in JPEG/WAV", "steghide"),
+    Tool("zsteg", "hidden data in PNG/BMP", other="sudo gem install zsteg"),
+    Tool("tshark", "network captures", "tshark"),
+    Tool("ffmpeg", "audio and video", "ffmpeg"),
+    Tool("sox", "spectrograms", "sox"),
+    Tool("pdftotext", "PDF text", "poppler-utils"),
+    Tool("qpdf", "PDF structure", "qpdf"),
+    Tool("olevba", "Office macros", other="pipx install oletools"),
+    Tool("gdb", "debugger", "gdb"),
+    Tool("ghidra", "decompiler", other="sudo apt install ghidra (Kali), or ghidra-sre.org"),
+]
+
+
+def missing(tools: List[Tool]) -> List[Tool]:
+    return [tool for tool in tools if not shutil.which(tool.command)]
+
+
+def apt_command(tools: List[Tool]) -> str:
+    packages = list(dict.fromkeys(tool.apt for tool in tools if tool.apt))
+    return "sudo apt install " + " ".join(packages) if packages else ""
