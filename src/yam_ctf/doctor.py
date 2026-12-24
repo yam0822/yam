@@ -17,6 +17,8 @@ USED_BY_YAM = [
     Tool("exiftool", "reads metadata", "libimage-exiftool-perl"),
     Tool("7z", "opens 7z, RAR and AES-encrypted ZIP files", "p7zip-full"),
     Tool("steghide", "finds data hidden in JPEG, BMP and WAV", "steghide"),
+    Tool("pdftotext", "reads PDFs with unusual fonts", "poppler-utils"),
+    Tool("ffmpeg", "reads MP3, Ogg and FLAC audio", "ffmpeg"),
     Tool("gobuster", "directory busting (yam bust)", "gobuster"),
 ]
 
@@ -30,9 +32,7 @@ BY_HAND = [
     Tool("stegseek", "cracks steghide quickly", other="github.com/RickdeJager/stegseek"),
     Tool("zsteg", "hidden data in PNG/BMP", other="sudo gem install zsteg"),
     Tool("tshark", "network captures", "tshark"),
-    Tool("ffmpeg", "audio and video", "ffmpeg"),
     Tool("sox", "spectrograms", "sox"),
-    Tool("pdftotext", "PDF text", "poppler-utils"),
     Tool("qpdf", "PDF structure", "qpdf"),
     Tool("olevba", "Office macros", other="pipx install oletools"),
     Tool("gdb", "debugger", "gdb"),
