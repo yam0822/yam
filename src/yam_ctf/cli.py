@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import Iterable, List, Optional
 
-from . import __version__, cheats, ciphers, decode, doctor, rsa
+from . import __version__, cheats, ciphers, decode, doctor, rsa, web
 from .engine import Engine, Limits, Report
 from .flags import Flag, FlagFinder
 from .identify import identify, is_text
@@ -24,6 +24,7 @@ USAGE = """\
 yam <file>            solve a challenge file automatically
 yam decode "<text>"   undo encodings, including stacked ones
 yam crypto "<text>"   break classical ciphers, XOR and weak RSA
+yam web <url>         read-only recon on a web challenge
 yam bust <url>        find hidden directories with gobuster
 yam doctor            show missing tools and how to install them
 yam cheat [type]      show a cheatsheet
@@ -282,6 +283,37 @@ def cmd_crypto(argv: List[str]) -> int:
     return 0
 
 
+def cmd_web(argv: List[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="yam web", description="Read-only recon on a web challenge. Only sends GET requests, "
+        "only to the host you name, and never submits a form or signs in. "
+        "Use it only on sites you are allowed to test.")
+    parser.add_argument("url")
+    add_flag_option(parser)
+    args = parser.parse_args(argv)
+    finder = finder_for(args)
+    findings, blobs, notes = web.recon(args.url, finder)
+    for note in notes:
+        print(safe(note))
+    flags = [f for label, data in blobs for f in finder.scan(data, (label,))]
+    flags = _rank_web(flags)
+    if flags:
+        show_flags(flags[:10], "Likely flag" if any(f.likely for f in flags) else "Possible flag",
+                   "green" if any(f.likely for f in flags) else "yellow")
+    if findings:
+        heading("Worth a look")
+        for finding in findings:
+            print(f"  {safe(finding.where)}: {safe(finding.note)}")
+    if not flags and not findings:
+        print("\nNothing stood out. Try a directory scan: yam bust " + shlex.quote(args.url))
+    return 0
+
+
+def _rank_web(flags):
+    from .engine import _rank
+    return _rank(flags)
+
+
 def cmd_bust(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="yam bust", description="Find hidden directories with gobuster. "
@@ -332,7 +364,7 @@ def cmd_cheat(argv: List[str]) -> int:
     return 0
 
 
-COMMANDS = {"decode": cmd_decode, "crypto": cmd_crypto, "bust": cmd_bust,
+COMMANDS = {"decode": cmd_decode, "crypto": cmd_crypto, "web": cmd_web, "bust": cmd_bust,
             "doctor": cmd_doctor, "cheat": cmd_cheat}
 
 

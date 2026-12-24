@@ -326,4 +326,4 @@ def _keep(engine: Engine, result: decode.SearchResult, steps: Tuple[str, ...],
 
 # Importing these registers their checks. The order is the order last resorts run
 # in: cheap ones first, password cracking last.
-from . import pcap, documents, rsa, ciphers, images, audio, archives  # noqa: E402,F401
+from . import pcap, documents, rsa, ciphers, images, audio, binaries, archives  # noqa: E402,F401
