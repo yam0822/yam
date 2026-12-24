@@ -197,6 +197,7 @@ def _bmp_samples(data: bytes) -> Optional[Dict[str, bytes]]:
 
 
 _REVERSED_BITS = bytes(int(f"{n:08b}"[::-1], 2) for n in range(256))
+_SECOND_BIT = bytes(n >> 1 for n in range(256))
 _BIT = [bytes(48 + (n >> bit & 1) for n in range(256)) for bit in range(2)]
 
 
@@ -208,6 +209,18 @@ def _interleave(parts) -> bytes:
     return bytes(out)
 
 
+def pack_bits(values: bytes, count: int) -> Iterator[Tuple[str, bytes]]:
+    """Join the lowest one or two bits of each byte, reading each result both ways round."""
+    bits = values.translate(_BIT[0])
+    if count == 2:
+        bits = _interleave([values.translate(_BIT[1]), bits])
+    bits = bits[:len(bits) // 8 * 8]
+    if bits:
+        stream = int(bits, 2).to_bytes(len(bits) // 8, "big")
+        yield "", stream
+        yield ", reversed bytes", stream.translate(_REVERSED_BITS)
+
+
 def bit_streams(samples: Dict[str, bytes]) -> Iterator[Tuple[str, bytes]]:
     """Yield the low bits of the pixels, in the orders hiding tools commonly use."""
     names = "".join(samples)
@@ -216,15 +229,10 @@ def bit_streams(samples: Dict[str, bytes]) -> Iterator[Tuple[str, bytes]]:
         if not set(order) <= set(names):
             continue
         values = _interleave([samples[c] for c in order]) if len(order) > 1 else samples[order]
-        low, second = values.translate(_BIT[0]), values.translate(_BIT[1])
-        for label, bits in (("bit 1", low), ("bit 2", second),
-                            ("bits 1-2", _interleave([second, low]))):
-            bits = bits[:len(bits) // 8 * 8]
-            if not bits:
-                continue
-            stream = int(bits, 2).to_bytes(len(bits) // 8, "big")
-            yield f"pixel {label}, {order}", stream
-            yield f"pixel {label}, {order}, reversed bytes", stream.translate(_REVERSED_BITS)
+        for label, source, count in (("bit 1", values, 1), ("bits 1-2", values, 2),
+                                     ("bit 2", values.translate(_SECOND_BIT), 1)):
+            for direction, stream in pack_bits(source, count):
+                yield f"pixel {label}, {order}{direction}", stream
 
 
 @check("image")

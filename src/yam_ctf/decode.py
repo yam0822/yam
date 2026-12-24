@@ -215,6 +215,12 @@ class Decoded(NamedTuple):
     steps: Tuple[str, ...]
 
 
+class Solution(NamedTuple):
+    """What breaking a cipher produced."""
+    flags: List[Flag]
+    decoded: List[Decoded]
+
+
 class SearchResult(NamedTuple):
     flags: List[Flag]
     decoded: List[Decoded]  # best guesses first

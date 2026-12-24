@@ -49,6 +49,8 @@ class Report:
     examined: List[Item] = field(default_factory=list)
     metadata: str = ""
     notes: List[str] = field(default_factory=list)
+    summary: List[str] = field(default_factory=list)
+    extras: List[Tuple[str, bytes]] = field(default_factory=list)  # for the user to look at
 
     def likely(self) -> List[Flag]:
         return [f for f in self.flags if f.likely]
@@ -242,6 +244,7 @@ _TOKENS = re.compile(
     rb"|(?:(?:0x|\\x)?[0-9a-fA-F]{2}[ ,:]){7,}(?:0x|\\x)?[0-9a-fA-F]{2}"  # spaced hex
     rb"|(?:\\x[0-9a-fA-F]{2}){6,}"
     rb"|[A-Za-z0-9+/_\-]{12,}={0,6}")
+_BASE64_BLOCK = re.compile(rb"(?:[A-Za-z0-9+/]{40,100}\r?\n)+[A-Za-z0-9+/]+={0,2}")
 _STRINGS = re.compile(rb"[\x20-\x7e]{8,}")
 MAX_TOKENS = 15000
 MAX_LINES = 300
@@ -252,6 +255,10 @@ def decode_text(engine: Engine, item: Item) -> None:
     """Try the whole text, then each line, then anything that looks encoded."""
     if item.kind.category == "compressed":
         return
+    for match in _BASE64_BLOCK.finditer(item.data):  # such as an email attachment
+        out = decode.from_base64(match.group())
+        if out and decode.believable(out):
+            engine.add(out, item.steps + ("Base64 block",))
     if is_text(item.data):
         if len(item.data) <= decode.MAX_TEXT:
             _keep(engine, decode.search(item.data, engine.finder, deadline=engine.deadline,
@@ -259,7 +266,7 @@ def decode_text(engine: Engine, item: Item) -> None:
         lines = [ln.strip() for ln in item.data.splitlines()]
         for line in lines[:MAX_LINES]:
             if 8 <= len(line) <= 10_000 and line != item.data.strip():
-                _try(engine, line, item.steps)
+                try_decode(engine, line, item.steps)
         _decode_tokens(engine, item.data, item.steps)
     else:
         text = b"\n".join(_STRINGS.findall(item.data))
@@ -278,10 +285,11 @@ def _decode_tokens(engine: Engine, text: bytes, steps: Tuple[str, ...]) -> None:
             engine.report.note(f"Only the first {MAX_TOKENS} encoded-looking strings were tried.")
             break
     for token in tokens:
-        _try(engine, token, steps)
+        try_decode(engine, token, steps)
 
 
-def _try(engine: Engine, data: bytes, steps: Tuple[str, ...]) -> None:
+def try_decode(engine: Engine, data: bytes, steps: Tuple[str, ...]) -> None:
+    """Undo encodings on one string and keep whatever is convincing."""
     if engine.out_of_time():
         return
     # One transform is plenty here: this runs on thousands of strings.
@@ -318,4 +326,4 @@ def _keep(engine: Engine, result: decode.SearchResult, steps: Tuple[str, ...],
 
 # Importing these registers their checks. The order is the order last resorts run
 # in: cheap ones first, password cracking last.
-from . import ciphers, images, archives  # noqa: E402,F401
+from . import pcap, documents, rsa, ciphers, images, audio, archives  # noqa: E402,F401

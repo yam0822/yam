@@ -6,8 +6,8 @@ If it gets stuck, it shows what to try next.
 
 It never runs the challenge file.
 
-> Version 2 is being built in stages. It now covers encodings, metadata, archives, images, classical
-> ciphers and XOR. Network captures, documents, audio, RSA, binaries and web challenges come next.
+> Version 2 is being built in stages. It now covers encodings, metadata, archives, images, audio,
+> documents, network captures and crypto. Binaries and web challenges come next.
 
 ## Install or update
 
@@ -23,7 +23,7 @@ This installs yam to `~/.local`, without sudo. Run it again to update.
 Coming from version 1? Download the installer again, because the old one cannot install this version.
 
 Some checks use other tools if you have them: `exiftool` for metadata, `7z` for 7z, RAR and AES
-archives, and `steghide` for hidden data. Run `yam doctor` to see what is missing.
+archives, `steghide` for hidden data, `pdftotext` for PDFs and `ffmpeg` for audio. Run `yam doctor` to see what is missing.
 
 ## Use
 
@@ -51,7 +51,10 @@ What it looks for, besides encodings:
 |---|---|
 | Archives | Nested ZIP, tar, gzip, bzip2, xz, 7z and RAR; fake encryption; weak passwords |
 | Images | Metadata, hidden files, data after the end, low bits of the pixels, steghide, broken PNG and JPEG headers, PNGs with the wrong size |
-| Ciphers | Caesar, Atbash, affine, Vigenere, single-byte and repeating-key XOR |
+| Audio | Low bits of WAV samples, steghide, Morse code, and a spectrogram to look at |
+| Documents | Hidden PDF text and streams, Office text, and VBA macros |
+| Network captures | Rebuilt TCP streams, HTTP files, plaintext logins, and data smuggled in DNS or ICMP |
+| Crypto | Caesar, Atbash, affine, Vigenere, single-byte and repeating-key XOR, weak RSA |
 
 For passwords, yam tries words found in the challenge, then common ones, then `rockyou.txt` if it is
 installed. Useful options:
@@ -87,7 +90,8 @@ $ yam crypto "wpjvJAM{dlss_kvul}"
     found: Caesar, shift 7
 ```
 
-If you already have the key, add `-k KEY`. Give XOR data as hex or Base64.
+If you already have the key, add `-k KEY`. Give XOR data as hex or Base64, and RSA as
+`"n=... e=... c=..."` or a file with `-f`.
 
 ### Other commands
 

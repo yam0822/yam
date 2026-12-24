@@ -12,7 +12,7 @@ import subprocess
 import sys
 from typing import Iterable, List, Optional
 
-from . import __version__, cheats, ciphers, decode, doctor
+from . import __version__, cheats, ciphers, decode, doctor, rsa
 from .engine import Engine, Limits, Report
 from .flags import Flag, FlagFinder
 from .identify import identify, is_text
@@ -23,7 +23,7 @@ WORDLIST = "/usr/share/seclists/Discovery/Web-Content/big.txt"
 USAGE = """\
 yam <file>            solve a challenge file automatically
 yam decode "<text>"   undo encodings, including stacked ones
-yam crypto "<text>"   break classical ciphers and XOR
+yam crypto "<text>"   break classical ciphers, XOR and weak RSA
 yam bust <url>        find hidden directories with gobuster
 yam doctor            show missing tools and how to install them
 yam cheat [type]      show a cheatsheet
@@ -153,17 +153,20 @@ def cmd_solve(argv: List[str]) -> int:
 
 def save_found(report: Report, folder: str) -> None:
     """Save what was unpacked, under names that archives cannot influence much."""
-    found = report.examined[1:]
-    for number, item in enumerate(found, 1):
-        base = re.sub(r"[^A-Za-z0-9._-]", "_", re.split(r"[/\\]", item.name)[-1])[-60:].lstrip(".")
-        name = f"{number:03}-{base}" if base else f"{number:03}.{item.kind.ext}"
+    found = [(item.name, item.kind.ext, item.data) for item in report.examined[1:]]
+    found += [(name, "", data) for name, data in report.extras]
+    for number, (label, extension, data) in enumerate(found, 1):
+        base = re.sub(r"[^A-Za-z0-9._-]", "_", re.split(r"[/\\]", label)[-1])[-60:].lstrip(".")
+        name = f"{number:03}-{base}" if base else f"{number:03}.{extension}"
         with open(os.path.join(folder, name), "xb") as handle:
-            handle.write(item.data)
+            handle.write(data)
     print(f"\nSaved {len(found)} file{'' if len(found) == 1 else 's'} to {safe(folder)}")
 
 
 def show_report(report: Report, path: str, size: int, verbose: bool) -> None:
     print(f"{safe(path)}: {report.kind.name}, {size:,} bytes")
+    for line in report.summary:
+        print("  " + safe(line))
     likely, possible = report.likely(), report.possible()
     if likely:
         show_flags(likely[:20], "Likely flags" if len(likely) > 1 else "Likely flag", "green")
@@ -186,7 +189,7 @@ def show_report(report: Report, path: str, size: int, verbose: bool) -> None:
     if report.notes:
         heading("Notes")
         for note in report.notes:
-            print(f"  {note}")
+            print(f"  {safe(note)}")
     if not likely:
         print("\nTry these next:", end="")
         show_sheet(report.kind.category, shlex.quote(path))
@@ -249,8 +252,8 @@ def cmd_decode(argv: List[str]) -> int:
 
 def cmd_crypto(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="yam crypto", description="Break Caesar, Atbash, affine, Vigenere and XOR. "
-        "Give XOR data as hex, Base64 or a file.")
+        prog="yam crypto", description="Break Caesar, Atbash, affine, Vigenere, XOR "
+        "and weak RSA. Give XOR data as hex, Base64 or a file, and RSA as 'n=... e=... c=...'.")
     parser.add_argument("text", nargs="?", help="ciphertext (default: read standard input)")
     parser.add_argument("-f", "--file", help="read the ciphertext from a file")
     parser.add_argument("-k", "--key", help="decrypt with this key instead of searching for it")
@@ -261,7 +264,9 @@ def cmd_crypto(argv: List[str]) -> int:
     if args.key:
         result = ciphers.with_key(data, args.key, finder)
     else:
-        result = ciphers.solve(data, finder)
+        values = rsa.read_values(data.decode("utf-8", "replace"))
+        result = (rsa.solve(values, finder) if rsa.looks_like_rsa(values)
+                  else ciphers.solve(data, finder))
     likely = [f for f in result.flags if f.likely]
     if result.flags:
         show_flags(result.flags[:5], "Likely flag" if likely else "Possible flag",

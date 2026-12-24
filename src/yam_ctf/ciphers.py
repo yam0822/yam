@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 import time
 from collections import Counter
-from typing import Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Iterable, Iterator, List, Optional, Tuple
 
 from . import decode
-from .decode import READABLE, Decoded, english
+from .decode import READABLE, Decoded, Solution, english
 from .engine import Engine, Item, last_resort
 from .flags import Flag, FlagFinder
 from .identify import is_text, signature
@@ -20,11 +20,6 @@ MAX_KEY = 20
 
 LOWER = b"abcdefghijklmnopqrstuvwxyz"
 UPPER = LOWER.upper()
-
-
-class Solution(NamedTuple):
-    flags: List[Flag]
-    decoded: List[Decoded]
 
 
 # ---- Ciphers ----
