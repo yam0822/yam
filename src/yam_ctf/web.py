@@ -107,7 +107,7 @@ def _jwt_findings(text: str) -> List[Finding]:
             continue
         out.append(Finding("JWT payload", json.dumps(payload)[:200]))
         if str(header.get("alg", "")).lower() == "none":
-            out.append(Finding("JWT", "alg is 'none' — the signature is not checked."))
+            out.append(Finding("JWT", "alg is 'none', the signature is not checked."))
     return out
 
 
@@ -160,7 +160,7 @@ def recon(url: str, finder: FlagFinder) -> Tuple[List[Finding], List[Tuple[str, 
             notes.append(f"/{probe} exists ({len(page.body)} bytes)")
             blobs.append((f"/{probe}", page.body))
             leak = git_pack(page) if probe == ".git/HEAD" else None
-            findings.append(leak or Finding(f"/{probe}", "present — worth reading"))
+            findings.append(leak or Finding(f"/{probe}", "present, worth reading"))
             if probe not in (".git/HEAD",):
                 findings += check_headers(page)
     return findings, blobs, notes
