@@ -269,7 +269,7 @@ def describe(binary: Binary, strings: List[str]) -> List[str]:
     for label, name in (("win function", "win"), ("win function", "get_flag"),
                         ("shell helper", "shell")):
         if name in binary.symbols:
-            out.append(f"Found a {label}: {name}() — jumping to it may be the whole challenge.")
+            out.append(f"Found a {label}: {name}(), jumping to it may be the whole challenge.")
     if strings:
         out.append("Interesting strings: " + ", ".join(repr(s) for s in strings[:8])
                    + (" ..." if len(strings) > 8 else ""))
