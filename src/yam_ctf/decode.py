@@ -121,7 +121,7 @@ _MORSE = dict(zip(
 
 def from_morse(data: bytes) -> Optional[bytes]:
     text = data.decode("utf-8", "replace").strip()
-    text = text.translate(str.maketrans("·•−–—", "..---"))
+    text = text.translate(str.maketrans("·•−–, ", "..---"))
     if len(text) < 5 or not re.fullmatch(r"[.\-/|\s]+", text):
         return None
     words = []
